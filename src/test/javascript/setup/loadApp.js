@@ -19,6 +19,7 @@ const REGISTERED_IDS = [
   'app-header',
   'app-title',
   'app-subtitle',
+  'theme-toggle',
   'range-form',
   'range-from',
   'range-to',
@@ -160,6 +161,14 @@ function createFakeApi(overrides) {
  * Returns { app, api, document, module } once the initial load has finished.
  */
 async function loadApp(overrides) {
+  // Isolate tests from each other: no stored theme and no theme attribute, unless the
+  // caller seeds one with overrides.storedTheme.
+  window.localStorage.clear();
+  document.documentElement.removeAttribute('data-theme');
+  if (overrides && overrides.storedTheme !== undefined) {
+    window.localStorage.setItem('theme', overrides.storedTheme);
+  }
+
   const html = readIndexHtml();
   const bodyMatch = html.match(/<body>([\s\S]*)<\/body>/);
   document.body.innerHTML = bodyMatch[1].replace(/<script[^>]*><\/script>/g, '');

@@ -13,6 +13,9 @@
   var DEFAULT_PRESET_DAYS = 30;
   var LATE_LIMIT = 20;
   var SVG_NS = 'http://www.w3.org/2000/svg';
+  var THEME_KEY = 'theme';
+  var THEMES = ['dark', 'light'];
+  var DEFAULT_THEME = 'dark'; // AC-4: the OS colour-scheme setting is deliberately ignored
 
   // ---------- API client ----------
 
@@ -106,6 +109,52 @@
 
   function initApp(document, fetchImpl) {
     var api = createApi(fetchImpl);
+
+    // ---------- Theme (TODO-231) ----------
+    // Colours live in style.css; this only sets data-theme on <html>, labels the button
+    // and remembers the choice. Storage can throw (blocked site data), so every access
+    // is guarded and the toggle keeps working unsaved.
+
+    var themeToggle = document.getElementById('theme-toggle');
+
+    function storage() {
+      try {
+        return document.defaultView.localStorage;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function storedTheme() {
+      try {
+        var value = storage().getItem(THEME_KEY);
+        return THEMES.indexOf(value) === -1 ? DEFAULT_THEME : value;
+      } catch (e) {
+        return DEFAULT_THEME;
+      }
+    }
+
+    function applyTheme(theme) {
+      document.documentElement.setAttribute('data-theme', theme);
+      // The label names the theme you will get when you click.
+      themeToggle.textContent = theme === 'dark' ? 'Light theme' : 'Dark theme';
+    }
+
+    function currentTheme() {
+      return document.documentElement.getAttribute('data-theme');
+    }
+
+    themeToggle.addEventListener('click', function () {
+      var next = currentTheme() === 'dark' ? 'light' : 'dark';
+      applyTheme(next);
+      try {
+        storage().setItem(THEME_KEY, next);
+      } catch (e) {
+        // not persisted; the theme still changes for this page view
+      }
+    });
+
+    applyTheme(storedTheme());
 
     var els = {
       status: document.getElementById('status-line'),
