@@ -81,10 +81,10 @@ class DashboardControllerTest {
     }
 
     @Test
-    void lateWithFromAfterToReturnsAnEmptyList() throws Exception {
+    void lateWithFromAfterToReturns400() throws Exception {
         mvc.perform(get("/api/deliveries/late").param("from", "2026-09-21").param("to", "2026-09-01"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(0)));
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0]").value("from must be on or before to"));
     }
 
     @Test
@@ -110,15 +110,71 @@ class DashboardControllerTest {
                 .andExpect(jsonPath("$[7].inNoticeWindow").value(false));
     }
 
-    /**
-     * Documents the current behaviour: query parameters are not validated, so a malformed
-     * date is parsed straight into an exception and the client gets a 500. TODO-232 turns
-     * this into a 400 with an errors list. (A real HTTP call is used here because MockMvc
-     * rethrows unhandled exceptions instead of rendering the error response.)
-     */
+    /** TODO-232: a malformed date is now a 400 with an errors list (real HTTP call). */
     @Test
-    void malformedFromCurrentlyProducesA5xx() {
+    void malformedFromNowProduces400WithErrorsList() {
         ResponseEntity<String> response = http.getForEntity("/api/kpis?from=next-tuesday", String.class);
-        assertThat(response.getStatusCode().is5xxServerError()).isTrue();
+        assertThat(response.getStatusCode().value()).isEqualTo(400);
+        assertThat(response.getBody()).contains("\"errors\"").contains("from must be an ISO date (YYYY-MM-DD)");
+    }
+
+    private void bad(String path, String msg, String... kv) throws Exception {
+        var r = get(path);
+        for (int i = 0; i < kv.length; i += 2) r = r.param(kv[i], kv[i + 1]);
+        mvc.perform(r).andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors[0]").value(msg));
+    }
+
+    private static final String[] PATHS = {"/api/kpis", "/api/deliveries/on-time",
+        "/api/deliveries/late", "/api/tickets/by-category"};
+
+    @Test
+    void malformedFromAndToReturn400OnEveryEndpoint() throws Exception {
+        for (String p : PATHS) {
+            bad(p, "from must be an ISO date (YYYY-MM-DD)", "from", "next-tuesday");
+            bad(p, "to must be an ISO date (YYYY-MM-DD)", "to", "2026-13-45");
+        }
+    }
+
+    @Test
+    void backwardsRangeReturns400OnEveryEndpoint() throws Exception {
+        for (String p : PATHS) {
+            bad(p, "from must be on or before to", "from", "2026-09-21", "to", "2026-09-01");
+        }
+    }
+
+    @Test
+    void spanOf366DaysIsAllowedAnd367Rejected() throws Exception {
+        for (String p : PATHS) {
+            mvc.perform(get(p).param("from", "2025-09-20").param("to", "2026-09-21")).andExpect(status().isOk());
+            bad(p, "range must span at most 366 days", "from", "2025-09-19", "to", "2026-09-21");
+        }
+    }
+
+    @Test
+    void limitOutsideOneTo500OrNonIntegerReturns400() throws Exception {
+        for (String l : new String[] {"0", "501", "-1", "abc", "99999999999"}) {
+            bad("/api/deliveries/late", "limit must be an integer between 1 and 500", "limit", l);
+        }
+    }
+
+    @Test
+    void limitBoundariesAndBlankParamsUseDefaults() throws Exception {
+        mvc.perform(get("/api/deliveries/late").param("limit", "1")).andExpect(status().isOk());
+        mvc.perform(get("/api/deliveries/late").param("limit", "500")).andExpect(status().isOk());
+        mvc.perform(get("/api/deliveries/late").param("from", "").param("to", " ").param("limit", ""))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void severalProblemsAreReportedTogether() throws Exception {
+        mvc.perform(get("/api/deliveries/late").param("from", "next-tuesday").param("limit", "0"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors", hasSize(2)));
+    }
+
+    @Test
+    void validRequestStillWorks() throws Exception {
+        mvc.perform(get("/api/deliveries/late").param("from", "2026-09-01").param("to", "2026-09-21").param("limit", "5"))
+                .andExpect(status().isOk());
     }
 }
